@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MorepesokCoffee — Yönetici Paneli</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23241811'/%3E%3Cpath d='M18 26h24v12a12 12 0 0 1-24 0V26z' fill='none' stroke='%23C49A6C' stroke-width='3'/%3E%3Cline x1='16' y1='52' x2='44' y2='52' stroke='%23FAF6F0' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/admin.css" />
+</head>
+<body>
+  <!-- Supabase Authentication Giriş Ekranı -->
+  <div class="auth-screen" id="authScreen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"/></svg>
+        </div>
+        <div>
+          <div class="brand-title">Morepesok<em>Coffee</em></div>
+          <div class="brand-sub">Yönetici Otomasyon Paneli</div>
+        </div>
+      </div>
+
+      <h1>Yönetici Girişi</h1>
+      <p>Siparişleri, masaları, menüyü ve QR kodları yönetmek için Supabase Authentication hesabınızla giriş yapın.</p>
+
+      <div class="alert alert-warn" id="authSetupAlert">
+        <strong>Supabase henüz yapılandırılmadı:</strong> Vercel Environment Variables (<code>SUPABASE_URL</code>, <code>SUPABASE_ANON_KEY</code>) veya yerel <code>config.js</code> dosyasını doldurun. Adımlar için <code>KURULUM_VE_VERCEL_REHBERI.md</code> dosyasını inceleyin.
+      </div>
+      <div class="alert alert-error" id="authErrorAlert" role="alert"></div>
+
+      <form id="loginForm" autocomplete="on">
+        <div class="form-field">
+          <label for="loginEmail">E-posta</label>
+          <input type="email" id="loginEmail" class="input" placeholder="yonetici@eposta.com" required autocomplete="email" />
+        </div>
+        <div class="form-field">
+          <label for="loginPassword">Şifre</label>
+          <input type="password" id="loginPassword" class="input" placeholder="••••••••" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="loginBtn">Yönetici Girişi Yap</button>
+      </form>
+      <p style="font-size:0.75rem;color:var(--walnut-muted);margin-top:16px;text-align:center;">
+        Güvenlik gereği yönetici şifreleri istemci kodunda saklanmaz.
+      </p>
+    </div>
+  </div>
+
+  <!-- Ana Yönetici Paneli -->
+  <div class="app-shell" id="appShell" style="display:none;">
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Yönetim Menüsü">
+      <div>
+        <div class="sidebar-brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"/></svg>
+          </div>
+          <div>
+            <div class="brand-title">Morepesok<em>Coffee</em></div>
+            <div class="brand-sub">Kafe Otomasyonu</div>
+          </div>
+        </div>
+
+        <ul class="nav-list">
+          <li>
+            <button type="button" class="nav-btn active" data-view="dashboard">
+              <span class="nav-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+                Dashboard
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-view="orders">
+              <span class="nav-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+                Siparişler
+              </span>
+              <span class="nav-badge hidden" id="newOrderNavBadge">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-view="tables">
+              <span class="nav-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="19" x2="9" y2="10"/><line x1="15" y1="19" x2="15" y2="10"/></svg>
+                Masalar (6)
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-view="menu">
+              <span class="nav-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                Menü Yönetimi
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-view="qr">
+              <span class="nav-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                QR Kodlar
+              </span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="admin-user-pill" id="adminUserPill">Yönetici</div>
+        <button type="button" class="logout-btn" id="logoutBtn">Çıkış Yap</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="menu-hamburger" id="menuHamburger" aria-label="Menüyü aç">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          </button>
+          <h1 class="topbar-title" id="topbarTitle">Dashboard</h1>
+          <span class="realtime-chip offline" id="realtimeChip"><span class="dot"></span><span>Bağlanıyor...</span></span>
+        </div>
+        <div class="topbar-right">
+          <button type="button" class="btn btn-success btn-sm" id="soundBtn">Ses Açık</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="refreshBtn">Yenile</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- DASHBOARD -->
+        <section class="view active" id="view-dashboard">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div><div class="kpi-label">Günlük Sipariş</div><div class="kpi-value" id="kpiDailyOrders">0</div><div class="kpi-sub">Bugün alınan toplam</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Bekleyen Sipariş</div><div class="kpi-value" id="kpiPending">0</div><div class="kpi-sub">Yeni / Alındı aşamasında</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Hazırlanan / Hazır</div><div class="kpi-value" id="kpiPreparing">0</div><div class="kpi-sub" id="kpiPreparingSub">0 hazırlanıyor • 0 hazır</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Tamamlanan (Bugün)</div><div class="kpi-value" id="kpiCompleted">0</div><div class="kpi-sub">Servis edilmiş sipariş</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Günlük Toplam Tutar</div><div class="kpi-value" id="kpiRevenue">0 ₺</div><div class="kpi-sub">İptaller hariç ciro</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Aktif Masalar</div><div class="kpi-value" id="kpiActiveTables">0 / 6</div><div class="kpi-sub">Açık siparişi olan masalar</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/></svg></div>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-head"><h2 class="card-title">Saatlik Sipariş Yoğunluğu (Bugün)</h2></div>
+              <div id="hourlyChart"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2 class="card-title">Durum Dağılımı</h2></div>
+              <div id="statusChart"></div>
+              <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+              <h3 style="font-size:0.82rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--walnut-muted);margin-bottom:8px;">Bugün En Çok Satanlar</h3>
+              <div id="topItemsList"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">Son Gelen Siparişler</h2>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.querySelector('.nav-btn[data-view=orders]').click()">Tümünü Gör →</button>
+            </div>
+            <div id="recentOrdersWrap"></div>
+          </div>
+        </section>
+
+        <!-- SİPARİŞLER -->
+        <section class="view" id="view-orders">
+          <div class="filter-bar">
+            <div class="filter-chips" id="orderStatusChips">
+              <button type="button" class="chip active" data-status="all">Tümü</button>
+              <button type="button" class="chip" data-status="yeni">Yeni Sipariş</button>
+              <button type="button" class="chip" data-status="alindi">Sipariş Alındı</button>
+              <button type="button" class="chip" data-status="hazirlaniyor">Hazırlanıyor</button>
+              <button type="button" class="chip" data-status="hazirlandi">Hazırlandı</button>
+              <button type="button" class="chip" data-status="tamamlandi">Tamamlandı</button>
+              <button type="button" class="chip" data-status="iptal">İptal Edildi</button>
+            </div>
+            <select class="select" id="orderTableFilter" aria-label="Masa filtresi">
+              <option value="all">Tüm Masalar</option>
+              <option value="1">Masa 1</option>
+              <option value="2">Masa 2</option>
+              <option value="3">Masa 3</option>
+              <option value="4">Masa 4</option>
+              <option value="5">Masa 5</option>
+              <option value="6">Masa 6</option>
+            </select>
+            <input type="search" class="input" id="orderSearchInput" placeholder="Sipariş no, ürün ara..." />
+          </div>
+          <div class="orders-grid" id="ordersGrid"></div>
+        </section>
+
+        <!-- MASA YÖNETİMİ -->
+        <section class="view" id="view-tables">
+          <div class="tables-admin-grid" id="tablesAdminGrid"></div>
+        </section>
+
+        <!-- MENÜ YÖNETİMİ -->
+        <section class="view" id="view-menu">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Ürünler &amp; Fiyatlar</h2>
+                <p style="font-size:0.84rem;color:var(--walnut-muted);">Değişiklikler müşteri web sitesine ve QR sipariş ekranına anlık yansır.</p>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <select class="select" id="menuCatFilter" style="width:auto;min-width:180px;"></select>
+                <button type="button" class="btn btn-primary" id="addMenuItemBtn">+ Yeni Ürün Ekle</button>
+              </div>
+            </div>
+            <div class="menu-admin-table-wrap">
+              <table class="menu-table">
+                <thead>
+                  <tr>
+                    <th>Ürün</th>
+                    <th>Kategori</th>
+                    <th>Fiyat</th>
+                    <th>Durum</th>
+                    <th>İşlemler</th>
+                  </tr>
+                </thead>
+                <tbody id="menuTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- QR KODLAR -->
+        <section class="view" id="view-qr">
+          <div class="card qr-toolbar">
+            <div class="form-field" style="flex:1;min-width:260px;margin-bottom:0;">
+              <label for="qrBaseUrlInput">Müşteri Sipariş Sayfası Taban URL (Vercel Adresiniz)</label>
+              <input type="url" id="qrBaseUrlInput" class="input" placeholder="https://morepesokcoffee.vercel.app/siparis.html" />
+            </div>
+            <button type="button" class="btn btn-secondary" id="qrGenerateBtn">QR Kodları Güncelle</button>
+            <button type="button" class="btn btn-primary" id="qrPrintAllBtn">Tüm 6 Masayı Yazdır</button>
+          </div>
+          <div class="qr-grid" id="qrGrid"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Menü Ürün Ekle/Düzenle Modal -->
+  <div class="modal-backdrop" id="menuModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="menuModalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="menuModalTitle">Yeni Ürün Ekle</h3>
+        <button type="button" class="btn btn-secondary btn-sm" id="menuModalClose">✕</button>
+      </div>
+      <form id="menuItemForm">
+        <div class="form-field">
+          <label for="mName">Ürün Adı *</label>
+          <input type="text" id="mName" class="input" required placeholder="Örn: Iced Caramel Macchiato" />
+        </div>
+        <div class="modal-grid">
+          <div class="form-field">
+            <label for="mCategory">Kategori *</label>
+            <select id="mCategory" class="select" required></select>
+          </div>
+          <div class="form-field">
+            <label for="mPrice">Fiyat (₺) *</label>
+            <input type="number" id="mPrice" class="input" step="0.01" min="0" required placeholder="135" />
+          </div>
+        </div>
+        <div class="modal-grid">
+          <div class="form-field">
+            <label for="mTag">Etiket (İsteğe bağlı)</label>
+            <input type="text" id="mTag" class="input" placeholder="Popüler, Yeni, İmza..." />
+          </div>
+          <div class="form-field">
+            <label for="mSort">Sıralama</label>
+            <input type="number" id="mSort" class="input" value="0" min="0" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="mDesc">Açıklama</label>
+          <textarea id="mDesc" class="textarea" placeholder="Ürünün kısa açıklaması..."></textarea>
+        </div>
+        <div class="form-field">
+          <label for="mImageUrl">Fotoğraf URL (veya aşağıdan dosya yükleyin)</label>
+          <input type="url" id="mImageUrl" class="input" placeholder="https://..." />
+        </div>
+        <div class="form-field">
+          <label for="mImageFile">Fotoğraf Yükle (Supabase Storage — maks. 4 MB)</label>
+          <input type="file" id="mImageFile" class="input" accept="image/*" />
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.88rem;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="mAvailable" checked style="width:17px;height:17px;accent-color:var(--caramel);" />
+          Ürün satışta olsun
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="menuModalCancel">İptal</button>
+          <button type="submit" class="btn btn-primary" id="mSaveBtn">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.min.js"></script>
+  <script src="config.js"></script>
+  <script src="assets/js/admin-supabase.js"></script>
+  <script src="assets/js/admin-sound.js"></script>
+  <script src="assets/js/admin-charts.js"></script>
+  <script src="assets/js/admin-qr.js"></script>
+  <script src="assets/js/admin-app.js"></script>
+</body>
+</html>
