@@ -28,9 +28,13 @@
     orderItemsByOrder: new Map(),
     categories: [],
     menuItems: [],
+    reviews: [],
+    storeSettings: { is_open: true, closed_message: 'İşletmemiz şu anda kapalıdır. Açılış saatlerimizde tekrar bekleriz.' },
     orderFilterStatus: 'all',
     orderFilterTable: 'all',
+    orderFilterDate: '',
     orderSearch: '',
+    reportDate: Charts.toLocalDateKey(new Date()),
     menuFilterCat: 'all',
     realtimeChannel: null,
     editingItemId: null
@@ -81,7 +85,28 @@
 
   function isToday(iso) {
     if (!iso) return false;
-    return new Date(iso).toDateString() === new Date().toDateString();
+    return Charts.toLocalDateKey(new Date(iso)) === Charts.toLocalDateKey(new Date());
+  }
+
+  function orderDateKey(iso) {
+    if (!iso) return '';
+    return Charts.toLocalDateKey(new Date(iso));
+  }
+
+  function formatTimeOnly(iso) {
+    if (!iso) return '—';
+    try {
+      return new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    } catch (_) { return '—'; }
+  }
+
+  function renderStarsHtml(rating) {
+    const r = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    let html = '';
+    for (let i = 1; i <= 5; i++) {
+      html += i <= r ? '<span>★</span>' : '<span class="star-empty">★</span>';
+    }
+    return html;
   }
 
   function updateSoundBtn() {
@@ -107,6 +132,8 @@
       dashboard: 'Dashboard',
       orders: 'Siparişler',
       tables: 'Masa Yönetimi',
+      reports: 'Günlük Satış Raporu',
+      reviews: 'Değerlendirmeler',
       menu: 'Menü Yönetimi',
       qr: 'QR Kodlar'
     };
@@ -114,22 +141,29 @@
     sidebar.classList.remove('open');
     sidebarBackdrop.classList.remove('open');
     if (viewName === 'qr') renderQrGrid();
+    if (viewName === 'reports') renderReports();
+    if (viewName === 'reviews') renderReviews();
   }
 
   // ---- DATA FETCH ----
   async function loadAllData() {
     if (!state.sb) return;
-    const [ordRes, itemRes, catRes, prodRes] = await Promise.all([
-      state.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(200),
-      state.sb.from('order_items').select('*').order('created_at', { ascending: true }).limit(1000),
+    const [ordRes, itemRes, catRes, prodRes, revRes, setRes] = await Promise.all([
+      state.sb.from('orders').select('*').order('created_at', { ascending: false }).limit(1000),
+      state.sb.from('order_items').select('*').order('created_at', { ascending: true }).limit(5000),
       state.sb.from('menu_categories').select('*').order('sort_order', { ascending: true }),
-      state.sb.from('menu_items').select('*').order('sort_order', { ascending: true })
+      state.sb.from('menu_items').select('*').order('sort_order', { ascending: true }),
+      state.sb.from('order_reviews').select('*').order('created_at', { ascending: false }).limit(500),
+      state.sb.from('store_settings').select('*').eq('id', 1).maybeSingle()
     ]);
 
     if (ordRes.error) console.error('Orders load error:', ordRes.error);
     if (itemRes.error) console.error('Order items load error:', itemRes.error);
     if (catRes.error) console.error('Categories load error:', catRes.error);
     if (prodRes.error) console.error('Menu items load error:', prodRes.error);
+    // order_reviews ve store_settings tabloları henüz çalıştırılmadıysa mevcut paneli bozmaz
+    if (revRes.error) console.warn('Reviews table info:', revRes.error.message);
+    if (setRes.error) console.warn('Store settings info:', setRes.error.message);
 
     state.orders = Array.isArray(ordRes.data) ? ordRes.data : [];
     state.orderItemsByOrder = new Map();
@@ -139,6 +173,13 @@
     });
     state.categories = Array.isArray(catRes.data) ? catRes.data : [];
     state.menuItems = Array.isArray(prodRes.data) ? prodRes.data : [];
+    state.reviews = Array.isArray(revRes.data) ? revRes.data : [];
+    if (setRes.data) {
+      state.storeSettings = {
+        is_open: Boolean(setRes.data.is_open),
+        closed_message: setRes.data.closed_message || 'İşletmemiz şu anda kapalıdır. Açılış saatlerimizde tekrar bekleriz.'
+      };
+    }
 
     renderAll();
   }
@@ -161,21 +202,55 @@
     newOrderNavBadge.textContent = String(newCount);
     newOrderNavBadge.classList.toggle('hidden', newCount === 0);
 
+    renderStoreStatus();
     renderDashboard();
     renderOrders();
     renderTables();
+    renderReports();
+    renderReviews();
     renderMenuManagement();
     if (state.view === 'qr') renderQrGrid();
   }
 
+  function renderStoreStatus() {
+    const isOpen = Boolean(state.storeSettings.is_open);
+    const toggleBtn = document.getElementById('storeStatusToggle');
+    const toggleLabel = document.getElementById('storeStatusToggleLabel');
+    const card = document.getElementById('storeControlCard');
+    const pill = document.getElementById('storeStatusPill');
+    const actionBtn = document.getElementById('storeControlActionBtn');
+    const msgInput = document.getElementById('storeClosedMessageInput');
+
+    if (toggleBtn && toggleLabel) {
+      toggleBtn.classList.toggle('is-open', isOpen);
+      toggleBtn.classList.toggle('is-closed', !isOpen);
+      toggleLabel.textContent = isOpen ? 'İşletme Açık' : 'İşletme Kapalı';
+    }
+    if (card) {
+      card.classList.toggle('is-open', isOpen);
+      card.classList.toggle('is-closed', !isOpen);
+    }
+    if (pill) {
+      pill.className = 'status-pill ' + (isOpen ? 'st-hazirlandi' : 'st-iptal');
+      pill.textContent = isOpen ? 'Açık — Sipariş Alınıyor' : 'Kapalı — Yeni Sipariş Durduruldu';
+    }
+    if (actionBtn) {
+      actionBtn.className = isOpen ? 'btn btn-danger btn-sm' : 'btn btn-success btn-sm';
+      actionBtn.textContent = isOpen ? 'İşletmeyi Kapat' : 'İşletmeyi Aç';
+    }
+    if (msgInput && document.activeElement !== msgInput) {
+      msgInput.value = state.storeSettings.closed_message || '';
+    }
+  }
+
   function renderDashboard() {
     const todayOrders = state.orders.filter(o => isToday(o.created_at));
+    const completedToday = todayOrders.filter(o => o.status === 'tamamlandi');
     const validToday = todayOrders.filter(o => o.status !== 'iptal');
     const pendingCount = state.orders.filter(o => o.status === 'yeni' || o.status === 'alindi').length;
     const prepCount = state.orders.filter(o => o.status === 'hazirlaniyor').length;
     const readyCount = state.orders.filter(o => o.status === 'hazirlandi').length;
-    const doneTodayCount = todayOrders.filter(o => o.status === 'tamamlandi').length;
-    const dailyRevenue = validToday.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+    const dailyRevenue = completedToday.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
     const activeTablesSet = new Set(
       state.orders.filter(o => ACTIVE_STATUSES.includes(o.status)).map(o => o.table_number)
     );
@@ -184,12 +259,22 @@
     document.getElementById('kpiPending').textContent = String(pendingCount);
     document.getElementById('kpiPreparing').textContent = String(prepCount + readyCount);
     document.getElementById('kpiPreparingSub').textContent = prepCount + ' hazırlanıyor • ' + readyCount + ' hazır';
-    document.getElementById('kpiCompleted').textContent = String(doneTodayCount);
+    document.getElementById('kpiCompleted').textContent = String(completedToday.length);
     document.getElementById('kpiRevenue').textContent = Core.formatTRY(dailyRevenue);
     document.getElementById('kpiActiveTables').textContent = activeTablesSet.size + ' / 6';
 
+    const ratingSub = document.getElementById('kpiRatingSub');
+    if (ratingSub) {
+      if (state.reviews.length > 0) {
+        const avg = state.reviews.reduce((s, r) => s + Number(r.rating || 0), 0) / state.reviews.length;
+        ratingSub.textContent = 'Ort. puan: ★ ' + avg.toFixed(1) + ' (' + state.reviews.length + ')';
+      } else {
+        ratingSub.textContent = 'Ort. puan: Henüz yorum yok';
+      }
+    }
+
     Charts.renderHourlyChart(document.getElementById('hourlyChart'), state.orders);
-    Charts.renderStatusBars(document.getElementById('statusChart'), todayOrders.length ? todayOrders : state.orders);
+    Charts.renderStatusBars(document.getElementById('statusChart'), todayOrders);
 
     // En çok satan ürünler (bugün)
     const counts = new Map();
@@ -275,6 +360,7 @@
     const list = state.orders.filter(o => {
       if (state.orderFilterStatus !== 'all' && o.status !== state.orderFilterStatus) return false;
       if (state.orderFilterTable !== 'all' && String(o.table_number) !== String(state.orderFilterTable)) return false;
+      if (state.orderFilterDate && orderDateKey(o.created_at) !== state.orderFilterDate) return false;
       if (q) {
         const items = state.orderItemsByOrder.get(o.id) || [];
         const hay = [o.order_number, 'masa ' + o.table_number, o.note || '', ...items.map(i => i.item_name)].join(' ').toLowerCase();
@@ -283,10 +369,119 @@
       return true;
     });
 
+    const summaryEl = document.getElementById('orderHistorySummary');
+    if (summaryEl) {
+      const dateText = state.orderFilterDate ? ('Tarih: ' + state.orderFilterDate.split('-').reverse().join('.')) : 'Tüm tarihler';
+      summaryEl.textContent = dateText + ' • ' + list.length + ' sipariş listeleniyor (iptal edilenler dahil, hiçbir kayıt silinmez).';
+    }
+
     const el = document.getElementById('ordersGrid');
     el.innerHTML = list.length === 0
       ? '<div class="empty-box" style="grid-column:1/-1;">Filtreye uygun sipariş bulunamadı.</div>'
       : list.map(o => buildOrderCardHtml(o)).join('');
+  }
+
+  function renderReports() {
+    const dateInput = document.getElementById('reportDateInput');
+    if (!dateInput) return;
+    if (!dateInput.value) dateInput.value = state.reportDate;
+    const dayKey = state.reportDate;
+
+    const dayOrders = state.orders.filter(o => orderDateKey(o.created_at) === dayKey);
+    const completed = dayOrders.filter(o => o.status === 'tamamlandi');
+    const cancelled = dayOrders.filter(o => o.status === 'iptal');
+    const active = dayOrders.filter(o => ACTIVE_STATUSES.includes(o.status));
+
+    const realizedRevenue = completed.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const cancelledAmount = cancelled.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const pendingAmount = active.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+    const avgOrder = completed.length > 0 ? realizedRevenue / completed.length : 0;
+
+    document.getElementById('repTotalOrders').textContent = String(dayOrders.length);
+    document.getElementById('repActiveSub').textContent = active.length + ' devam eden sipariş';
+    document.getElementById('repCompleted').textContent = String(completed.length);
+    document.getElementById('repCancelled').textContent = String(cancelled.length);
+    document.getElementById('repCancelledAmtSub').textContent = Core.formatTRY(cancelledAmount) + ' (satış dışı)';
+    document.getElementById('repRevenue').textContent = Core.formatTRY(realizedRevenue);
+    document.getElementById('repPendingAmt').textContent = Core.formatTRY(pendingAmount);
+    document.getElementById('repAvgOrder').textContent = Core.formatTRY(avgOrder);
+
+    Charts.renderHourlyChart(document.getElementById('repHourlyChart'), state.orders, dayKey);
+    Charts.renderStatusBars(document.getElementById('repStatusChart'), dayOrders);
+
+    // En çok satan ürünler (yalnızca tamamlanan & devam eden; iptaller hariç)
+    const counts = new Map();
+    dayOrders.filter(o => o.status !== 'iptal').forEach(o => {
+      (state.orderItemsByOrder.get(o.id) || []).forEach(it => {
+        counts.set(it.item_name, (counts.get(it.item_name) || 0) + Number(it.quantity || 0));
+      });
+    });
+    const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    document.getElementById('repTopItems').innerHTML = top.length === 0
+      ? '<div style="font-size:0.86rem;color:var(--walnut-muted);">Bu tarihte satış verisi yok.</div>'
+      : top.map(([name, qty]) => `<div class="top-item-row"><span>${Core.escapeHtml(name)}</span><strong>${qty} adet</strong></div>`).join('');
+
+    const tbody = document.getElementById('repTableBody');
+    tbody.innerHTML = dayOrders.length === 0
+      ? '<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--walnut-muted);">Seçili tarihte sipariş kaydı bulunmuyor.</td></tr>'
+      : dayOrders.map(o => {
+          const st = STATUS_MAP[o.status] || STATUS_MAP.yeni;
+          const isCancelled = o.status === 'iptal';
+          return `
+            <tr class="${isCancelled ? 'is-closed' : ''}">
+              <td><strong>${Core.escapeHtml(o.order_number)}</strong></td>
+              <td>${formatTimeOnly(o.created_at)}</td>
+              <td>Masa ${Core.escapeHtml(o.table_number)}</td>
+              <td><span class="status-pill st-${Core.escapeHtml(o.status)}">${Core.escapeHtml(st.label)}</span></td>
+              <td style="${isCancelled ? 'text-decoration:line-through;color:var(--walnut-muted);' : 'font-weight:700;'}">${Core.formatTRY(o.total_amount)}</td>
+            </tr>
+          `;
+        }).join('');
+  }
+
+  function renderReviews() {
+    const avgEl = document.getElementById('revAvgScore');
+    const starsEl = document.getElementById('revAvgStars');
+    const totalEl = document.getElementById('revTotalCount');
+    const distEl = document.getElementById('revDistribution');
+    const listEl = document.getElementById('reviewsList');
+    if (!avgEl || !listEl) return;
+
+    const total = state.reviews.length;
+    const avg = total > 0 ? state.reviews.reduce((s, r) => s + Number(r.rating || 0), 0) / total : 0;
+
+    avgEl.textContent = total > 0 ? avg.toFixed(1) : '0.0';
+    starsEl.innerHTML = renderStarsHtml(Math.round(avg));
+    totalEl.textContent = total + ' değerlendirme';
+
+    distEl.innerHTML = [5, 4, 3, 2, 1].map(star => {
+      const c = state.reviews.filter(r => Number(r.rating) === star).length;
+      const pct = total > 0 ? Math.round((c / total) * 100) : 0;
+      return `
+        <div class="bar-row">
+          <span style="font-weight:600;">${star} ★</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%; background:#D9A043;"></div></div>
+          <strong style="text-align:right;">${c}</strong>
+        </div>
+      `;
+    }).join('');
+
+    listEl.innerHTML = total === 0
+      ? '<div class="empty-box" style="grid-column:1/-1;">Henüz müşteri değerlendirmesi bulunmuyor. Tamamlanan siparişlerden gelen puan ve yorumlar burada görünür.</div>'
+      : state.reviews.map(r => `
+          <article class="review-card">
+            <div class="review-head">
+              <div>
+                <div class="stars-display" aria-label="${Core.escapeHtml(r.rating)} yıldız">${renderStarsHtml(r.rating)}</div>
+                <div style="font-size:0.78rem;color:var(--walnut-muted);margin-top:4px;">
+                  <strong>${Core.escapeHtml(r.order_number)}</strong> • Masa ${Core.escapeHtml(r.table_number)}
+                </div>
+              </div>
+              <span class="mini-tag">${formatDateTimeTr(r.created_at)}</span>
+            </div>
+            <p class="review-comment ${r.comment ? '' : 'empty'}">${r.comment ? Core.escapeHtml(r.comment) : 'Yorum bırakılmadı.'}</p>
+          </article>
+        `).join('');
   }
 
   function renderTables() {
@@ -561,6 +756,28 @@
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'menu_items' }, () => loadAllData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'store_settings' }, (payload) => {
+        if (payload.new) {
+          state.storeSettings = {
+            is_open: Boolean(payload.new.is_open),
+            closed_message: payload.new.closed_message || state.storeSettings.closed_message
+          };
+          renderStoreStatus();
+        }
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'order_reviews' }, (payload) => {
+        if (payload.new && !state.reviews.some(r => r.id === payload.new.id)) {
+          state.reviews.unshift(payload.new);
+          renderAll();
+          Core.showToast('Yeni değerlendirme: ' + payload.new.rating + ' ★ (' + payload.new.order_number + ')', 4200);
+        }
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'order_reviews' }, (payload) => {
+        if (payload.old) {
+          state.reviews = state.reviews.filter(r => r.id !== payload.old.id);
+          renderAll();
+        }
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') setRealtimeStatus(true, 'Canlı Bağlı');
         else setRealtimeStatus(false, 'Bağlanıyor...');
@@ -680,6 +897,65 @@
   document.getElementById('orderSearchInput').addEventListener('input', e => {
     state.orderSearch = e.target.value;
     renderOrders();
+  });
+  document.getElementById('orderDateFilter').addEventListener('change', e => {
+    state.orderFilterDate = e.target.value || '';
+    renderOrders();
+  });
+  document.getElementById('orderDateTodayBtn').addEventListener('click', () => {
+    const today = Charts.toLocalDateKey(new Date());
+    state.orderFilterDate = today;
+    document.getElementById('orderDateFilter').value = today;
+    renderOrders();
+  });
+  document.getElementById('orderDateClearBtn').addEventListener('click', () => {
+    state.orderFilterDate = '';
+    document.getElementById('orderDateFilter').value = '';
+    renderOrders();
+  });
+
+  // Daily Sales Report date controls
+  const reportDateInput = document.getElementById('reportDateInput');
+  reportDateInput.value = state.reportDate;
+  reportDateInput.addEventListener('change', e => {
+    state.reportDate = e.target.value || Charts.toLocalDateKey(new Date());
+    renderReports();
+  });
+  document.getElementById('reportTodayBtn').addEventListener('click', () => {
+    state.reportDate = Charts.toLocalDateKey(new Date());
+    reportDateInput.value = state.reportDate;
+    renderReports();
+  });
+
+  // Store Open/Closed controls
+  async function updateStoreStatus(nextOpen, customMsg) {
+    if (!state.sb) return;
+    const msgVal = customMsg != null ? customMsg : document.getElementById('storeClosedMessageInput').value.trim();
+    const { data, error } = await state.sb.rpc('set_store_status', {
+      p_is_open: Boolean(nextOpen),
+      p_closed_message: msgVal || null
+    });
+    if (error) {
+      Core.showToast('İşletme durumu güncellenemedi: ' + error.message, 4500);
+      return;
+    }
+    state.storeSettings = {
+      is_open: Boolean(data ? data.is_open : nextOpen),
+      closed_message: (data && data.closed_message) || msgVal || state.storeSettings.closed_message
+    };
+    renderStoreStatus();
+    Core.showToast(state.storeSettings.is_open ? 'İşletme açıldı! Sipariş alımı aktif.' : 'İşletme kapatıldı. Yeni siparişler durduruldu.');
+  }
+
+  document.getElementById('storeStatusToggle').addEventListener('click', () => {
+    updateStoreStatus(!state.storeSettings.is_open);
+  });
+  document.getElementById('storeControlActionBtn').addEventListener('click', () => {
+    updateStoreStatus(!state.storeSettings.is_open);
+  });
+  document.getElementById('storeMessageForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await updateStoreStatus(state.storeSettings.is_open, document.getElementById('storeClosedMessageInput').value.trim());
   });
 
   // Status changes & table jumps (delegated across entire app)

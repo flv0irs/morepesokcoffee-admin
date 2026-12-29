@@ -2,16 +2,23 @@
 (function (global) {
   'use strict';
 
-  function renderHourlyChart(container, orders) {
+  function toLocalDateKey(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+
+  function renderHourlyChart(container, orders, targetDateStr) {
     if (!container) return;
     const hours = Array.from({ length: 15 }, (_, i) => i + 8); // 08:00 - 22:00
     const counts = new Array(hours.length).fill(0);
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const dayKey = targetDateStr || toLocalDateKey(new Date());
 
     orders.forEach(o => {
       if (!o.created_at || o.status === 'iptal') return;
       const d = new Date(o.created_at);
-      if (d.toISOString().slice(0, 10) !== todayStr) return;
+      if (toLocalDateKey(d) !== dayKey) return;
       const h = d.getHours();
       const idx = hours.indexOf(h);
       if (idx >= 0) counts[idx] += 1;
@@ -78,5 +85,5 @@
     }).join('');
   }
 
-  global.AdminCharts = { renderHourlyChart, renderStatusBars };
+  global.AdminCharts = { renderHourlyChart, renderStatusBars, toLocalDateKey };
 })(window);

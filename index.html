@@ -91,6 +91,22 @@
             </button>
           </li>
           <li>
+            <button type="button" class="nav-btn" data-view="reports">
+              <span class="nav-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                Satış Raporu
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-view="reviews">
+              <span class="nav-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                Değerlendirmeler
+              </span>
+            </button>
+          </li>
+          <li>
             <button type="button" class="nav-btn" data-view="menu">
               <span class="nav-left">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
@@ -125,6 +141,10 @@
           <span class="realtime-chip offline" id="realtimeChip"><span class="dot"></span><span>Bağlanıyor...</span></span>
         </div>
         <div class="topbar-right">
+          <button type="button" class="store-toggle-btn is-open" id="storeStatusToggle" title="İşletme açık/kapalı durumunu değiştir">
+            <span class="dot"></span>
+            <span id="storeStatusToggleLabel">İşletme Açık</span>
+          </button>
           <button type="button" class="btn btn-success btn-sm" id="soundBtn">Ses Açık</button>
           <button type="button" class="btn btn-secondary btn-sm" id="refreshBtn">Yenile</button>
         </div>
@@ -133,6 +153,24 @@
       <main class="content">
         <!-- DASHBOARD -->
         <section class="view active" id="view-dashboard">
+          <!-- İşletme Açık/Kapalı Kontrol Kartı -->
+          <div class="card store-control-card is-open" id="storeControlCard">
+            <div class="store-control-head">
+              <div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <h2 class="card-title">İşletme Durumu</h2>
+                  <span class="status-pill st-hazirlandi" id="storeStatusPill">Açık — Sipariş Alınıyor</span>
+                </div>
+                <p style="font-size:0.84rem;color:var(--walnut-muted);margin-top:4px;">Kapalı moda aldığınızda müşteriler yeni sipariş oluşturamaz; mevcut siparişler etkilenmez.</p>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" id="storeControlActionBtn">İşletmeyi Kapat</button>
+            </div>
+            <form class="store-control-form" id="storeMessageForm">
+              <input type="text" class="input" id="storeClosedMessageInput" maxlength="300" placeholder="Kapalıyken gösterilecek mesaj (örn: Bugün kapalıyız, yarın 08:30’da bekleriz.)" aria-label="Kapalı mesajı" />
+              <button type="submit" class="btn btn-secondary btn-sm" id="saveStoreMessageBtn">Mesajı Kaydet</button>
+            </form>
+          </div>
+
           <div class="kpi-grid">
             <div class="kpi-card">
               <div><div class="kpi-label">Günlük Sipariş</div><div class="kpi-value" id="kpiDailyOrders">0</div><div class="kpi-sub">Bugün alınan toplam</div></div>
@@ -155,7 +193,7 @@
               <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
             </div>
             <div class="kpi-card">
-              <div><div class="kpi-label">Aktif Masalar</div><div class="kpi-value" id="kpiActiveTables">0 / 6</div><div class="kpi-sub">Açık siparişi olan masalar</div></div>
+              <div><div class="kpi-label">Aktif Masalar</div><div class="kpi-value" id="kpiActiveTables">0 / 6</div><div class="kpi-sub" id="kpiRatingSub">Ort. puan: —</div></div>
               <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/></svg></div>
             </div>
           </div>
@@ -204,14 +242,114 @@
               <option value="5">Masa 5</option>
               <option value="6">Masa 6</option>
             </select>
-            <input type="search" class="input" id="orderSearchInput" placeholder="Sipariş no, ürün ara..." />
+            <div class="history-row-controls">
+              <input type="date" class="input" id="orderDateFilter" aria-label="Tarihe göre filtrele" />
+              <button type="button" class="btn btn-secondary btn-sm" id="orderDateTodayBtn">Bugün</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="orderDateClearBtn">Tüm Tarihler</button>
+            </div>
+            <input type="search" class="input" id="orderSearchInput" placeholder="Sipariş no, masa, ürün ara..." />
           </div>
+          <div id="orderHistorySummary" style="font-size:0.82rem;color:var(--walnut-muted);margin-bottom:14px;"></div>
           <div class="orders-grid" id="ordersGrid"></div>
         </section>
 
         <!-- MASA YÖNETİMİ -->
         <section class="view" id="view-tables">
           <div class="tables-admin-grid" id="tablesAdminGrid"></div>
+        </section>
+
+        <!-- GÜNLÜK SATIŞ RAPORU -->
+        <section class="view" id="view-reports">
+          <div class="card report-toolbar">
+            <div>
+              <h2 class="card-title">Günlük Satış Raporu</h2>
+              <p style="font-size:0.84rem;color:var(--walnut-muted);">İptal edilen siparişler gerçekleşen toplam satış tutarına dahil edilmez.</p>
+            </div>
+            <div class="report-date-group">
+              <input type="date" class="input" id="reportDateInput" aria-label="Rapor tarihi" />
+              <button type="button" class="btn btn-secondary btn-sm" id="reportTodayBtn">Bugün</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div><div class="kpi-label">Toplam Sipariş</div><div class="kpi-value" id="repTotalOrders">0</div><div class="kpi-sub" id="repActiveSub">0 aktif sipariş</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Tamamlanan Sipariş</div><div class="kpi-value" id="repCompleted">0</div><div class="kpi-sub">Satışa dahil edilen</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">İptal Edilen Sipariş</div><div class="kpi-value" id="repCancelled">0</div><div class="kpi-sub" id="repCancelledAmtSub">0 ₺ (satış dışı)</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Gerçekleşen Satış</div><div class="kpi-value" id="repRevenue">0 ₺</div><div class="kpi-sub">Yalnızca tamamlanan siparişler</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Devam Eden Tutar</div><div class="kpi-value" id="repPendingAmt">0 ₺</div><div class="kpi-sub">Henüz tamamlanmamış</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></div>
+            </div>
+            <div class="kpi-card">
+              <div><div class="kpi-label">Ortalama Sipariş</div><div class="kpi-value" id="repAvgOrder">0 ₺</div><div class="kpi-sub">Tamamlanan ortalaması</div></div>
+              <div class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-head"><h2 class="card-title">Seçili Gün Saatlik Dağılım</h2></div>
+              <div id="repHourlyChart"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2 class="card-title">Durum İstatistikleri</h2></div>
+              <div id="repStatusChart"></div>
+              <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+              <h3 style="font-size:0.82rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--walnut-muted);margin-bottom:8px;">En Çok Satan Ürünler</h3>
+              <div id="repTopItems"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">Günlük Sipariş Detayları</h2></div>
+            <div class="menu-admin-table-wrap">
+              <table class="menu-table">
+                <thead>
+                  <tr>
+                    <th>Sipariş No</th>
+                    <th>Saat</th>
+                    <th>Masa</th>
+                    <th>Durum</th>
+                    <th>Tutar</th>
+                  </tr>
+                </thead>
+                <tbody id="repTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- MÜŞTERİ DEĞERLENDİRMELERİ -->
+        <section class="view" id="view-reviews">
+          <div class="reviews-summary-grid">
+            <div class="card rating-hero">
+              <div class="kpi-label">Ortalama Puan</div>
+              <div class="rating-big" id="revAvgScore">0.0</div>
+              <div class="stars-display" id="revAvgStars" aria-label="Ortalama yıldız"></div>
+              <div class="kpi-sub" id="revTotalCount">0 değerlendirme</div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2 class="card-title">Puan Dağılımı</h2></div>
+              <div id="revDistribution"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">Tüm Müşteri Değerlendirmeleri</h2></div>
+            <div class="reviews-grid" id="reviewsList"></div>
+          </div>
         </section>
 
         <!-- MENÜ YÖNETİMİ -->

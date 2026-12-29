@@ -6,7 +6,7 @@
 -- ÖNEMLİ: Yönetici şifreleri veya service_role anahtarı frontend'e ASLA yazılmaz.
 -- ============================================================================
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- ----------------------------------------------------------------------------
 -- 1. TABLOLAR
@@ -82,6 +82,31 @@ create table if not exists public.order_items (
   line_total numeric(10, 2) not null check (line_total >= 0),
   created_at timestamptz not null default now()
 );
+
+-- İşletme açık/kapalı ayarları (tek satır: id = 1)
+create table if not exists public.store_settings (
+  id integer primary key default 1 check (id = 1),
+  is_open boolean not null default true,
+  closed_message text not null default 'İşletmemiz şu anda kapalıdır. Açılış saatlerimizde tekrar bekleriz.' check (char_length(closed_message) <= 300),
+  updated_at timestamptz not null default now()
+);
+
+insert into public.store_settings (id, is_open, closed_message)
+values (1, true, 'İşletmemiz şu anda kapalıdır. Açılış saatlerimizde tekrar bekleriz.')
+on conflict (id) do nothing;
+
+-- Müşteri değerlendirmeleri (her sipariş için en fazla 1 değerlendirme)
+create table if not exists public.order_reviews (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null unique references public.orders(id) on delete cascade,
+  order_number text not null,
+  table_number integer not null,
+  rating integer not null check (rating between 1 and 5),
+  comment text not null default '' check (char_length(comment) <= 500),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_order_reviews_created on public.order_reviews(created_at desc);
 
 -- Performans indeksleri
 create index if not exists idx_menu_items_category on public.menu_items(category_id, sort_order);
@@ -186,7 +211,7 @@ create or replace function public.create_cafe_order(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_order_id uuid;
@@ -203,7 +228,19 @@ declare
   v_attempt integer := 0;
   v_order_items_json jsonb := '[]'::jsonb;
   v_created_at timestamptz;
+  v_is_open boolean;
+  v_closed_msg text;
 begin
+  -- İşletme açık/kapalı kontrolü (sunucu tarafında kesin doğrulama)
+  select is_open, closed_message
+    into v_is_open, v_closed_msg
+  from public.store_settings
+  where id = 1;
+
+  if coalesce(v_is_open, true) = false then
+    raise exception '%', coalesce(nullif(trim(v_closed_msg), ''), 'İşletmemiz şu anda kapalıdır. Yeni sipariş alınmamaktadır.');
+  end if;
+
   -- Temel doğrulamalar
   if p_table_number is null or not exists (
     select 1 from public.cafe_tables where table_number = p_table_number and is_active = true
@@ -224,12 +261,12 @@ begin
   end if;
 
   -- Benzersiz sipariş numarası (MP-YYYYMMDD-XXXX) ve takip anahtarı üret
-  v_tracking_token := encode(gen_random_bytes(16), 'hex');
+  v_tracking_token := encode(extensions.gen_random_bytes(16), 'hex');
 
   loop
     v_attempt := v_attempt + 1;
     v_order_number := 'MP-' || to_char(now() at time zone 'Europe/Istanbul', 'YYYYMMDD') || '-' ||
-      upper(substring(encode(gen_random_bytes(3), 'hex') from 1 for 4));
+      upper(substring(encode(extensions.gen_random_bytes(3), 'hex') from 1 for 4));
     exit when not exists (select 1 from public.orders where order_number = v_order_number) or v_attempt >= 10;
   end loop;
 
@@ -352,6 +389,7 @@ as $$
 declare
   v_order public.orders%rowtype;
   v_items jsonb;
+  v_review jsonb;
 begin
   if p_order_number is null or p_tracking_token is null or char_length(p_tracking_token) < 16 then
     return null;
@@ -378,6 +416,15 @@ begin
   from public.order_items oi
   where oi.order_id = v_order.id;
 
+  select jsonb_build_object(
+    'rating', r.rating,
+    'comment', r.comment,
+    'created_at', r.created_at
+  )
+  into v_review
+  from public.order_reviews r
+  where r.order_id = v_order.id;
+
   return jsonb_build_object(
     'order_number', v_order.order_number,
     'table_number', v_order.table_number,
@@ -388,7 +435,8 @@ begin
     'total_amount', v_order.total_amount,
     'created_at', v_order.created_at,
     'updated_at', v_order.updated_at,
-    'items', v_items
+    'items', v_items,
+    'review', v_review
   );
 end;
 $$;
@@ -438,6 +486,162 @@ $$;
 
 revoke all on function public.update_order_status(uuid, text) from public;
 grant execute on function public.update_order_status(uuid, text) to authenticated;
+
+-- D) Müşteri sipariş iptali (YALNIZCA doğru sipariş numarası + takip anahtarı ile
+--    ve yalnızca sipariş henüz hazırlanmaya başlamadıysa: 'yeni' veya 'alindi')
+create or replace function public.cancel_order_by_token(
+  p_order_number text,
+  p_tracking_token text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders%rowtype;
+begin
+  if p_order_number is null or p_tracking_token is null or char_length(trim(p_tracking_token)) < 16 then
+    raise exception 'Geçersiz sipariş numarası veya takip anahtarı.';
+  end if;
+
+  select * into v_order
+  from public.orders
+  where order_number = upper(trim(p_order_number))
+    and tracking_token = trim(p_tracking_token)
+  for update;
+
+  if not found then
+    raise exception 'Sipariş bulunamadı veya doğrulama anahtarı geçersiz.';
+  end if;
+
+  if v_order.status = 'iptal' then
+    return jsonb_build_object(
+      'order_number', v_order.order_number,
+      'status', v_order.status,
+      'updated_at', v_order.updated_at
+    );
+  end if;
+
+  if v_order.status not in ('yeni', 'alindi') then
+    raise exception 'Siparişiniz hazırlanmaya başlandığı veya tamamlandığı için iptal edilemez. Lütfen personelimizle iletişime geçin.';
+  end if;
+
+  update public.orders
+  set status = 'iptal',
+      updated_at = now()
+  where id = v_order.id
+  returning * into v_order;
+
+  return jsonb_build_object(
+    'order_number', v_order.order_number,
+    'status', v_order.status,
+    'updated_at', v_order.updated_at
+  );
+end;
+$$;
+
+revoke all on function public.cancel_order_by_token(text, text) from public;
+grant execute on function public.cancel_order_by_token(text, text) to anon, authenticated;
+
+-- E) Müşteri sipariş değerlendirme (YALNIZCA tamamlanmış sipariş + doğru tracking_token + tek değerlendirme)
+create or replace function public.submit_order_review(
+  p_order_number text,
+  p_tracking_token text,
+  p_rating integer,
+  p_comment text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order public.orders%rowtype;
+  v_comment text := left(coalesce(trim(p_comment), ''), 500);
+  v_review public.order_reviews%rowtype;
+begin
+  if p_order_number is null or p_tracking_token is null or char_length(trim(p_tracking_token)) < 16 then
+    raise exception 'Geçersiz sipariş numarası veya takip anahtarı.';
+  end if;
+
+  if p_rating is null or p_rating < 1 or p_rating > 5 then
+    raise exception 'Lütfen 1 ile 5 arasında bir puan seçin.';
+  end if;
+
+  select * into v_order
+  from public.orders
+  where order_number = upper(trim(p_order_number))
+    and tracking_token = trim(p_tracking_token);
+
+  if not found then
+    raise exception 'Sipariş bulunamadı veya doğrulama anahtarı geçersiz.';
+  end if;
+
+  if v_order.status <> 'tamamlandi' then
+    raise exception 'Yalnızca tamamlanmış siparişler değerlendirilebilir.';
+  end if;
+
+  if exists (select 1 from public.order_reviews where order_id = v_order.id) then
+    raise exception 'Bu sipariş için zaten değerlendirme yaptınız.';
+  end if;
+
+  insert into public.order_reviews (order_id, order_number, table_number, rating, comment)
+  values (v_order.id, v_order.order_number, v_order.table_number, p_rating, v_comment)
+  returning * into v_review;
+
+  return jsonb_build_object(
+    'rating', v_review.rating,
+    'comment', v_review.comment,
+    'created_at', v_review.created_at
+  );
+end;
+$$;
+
+revoke all on function public.submit_order_review(text, text, integer, text) from public;
+grant execute on function public.submit_order_review(text, text, integer, text) to anon, authenticated;
+
+-- F) Yönetici işletme açık/kapalı güncelleme (yetki kontrollü)
+create or replace function public.set_store_status(
+  p_is_open boolean,
+  p_closed_message text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.store_settings%rowtype;
+  v_msg text;
+begin
+  if not public.is_admin() then
+    raise exception 'Bu işlem için yönetici yetkisi gereklidir.' using errcode = '42501';
+  end if;
+
+  v_msg := left(coalesce(nullif(trim(p_closed_message), ''), 'İşletmemiz şu anda kapalıdır. Açılış saatlerimizde tekrar bekleriz.'), 300);
+
+  insert into public.store_settings (id, is_open, closed_message, updated_at)
+  values (1, coalesce(p_is_open, true), v_msg, now())
+  on conflict (id) do update
+    set is_open = excluded.is_open,
+        closed_message = case
+          when p_closed_message is not null then excluded.closed_message
+          else public.store_settings.closed_message
+        end,
+        updated_at = now()
+  returning * into v_row;
+
+  return jsonb_build_object(
+    'is_open', v_row.is_open,
+    'closed_message', v_row.closed_message,
+    'updated_at', v_row.updated_at
+  );
+end;
+$$;
+
+revoke all on function public.set_store_status(boolean, text) from public;
+grant execute on function public.set_store_status(boolean, text) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 4. ROW LEVEL SECURITY (RLS) POLİTİKALARI
@@ -538,11 +742,62 @@ create policy "order_items_admin_select"
   to authenticated
   using (public.is_admin());
 
+-- store_settings: herkes işletme durumunu okuyabilir; yalnızca yöneticiler değiştirebilir
+alter table public.store_settings enable row level security;
+
+drop policy if exists "store_settings_public_read" on public.store_settings;
+create policy "store_settings_public_read"
+  on public.store_settings for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "store_settings_admin_update" on public.store_settings;
+create policy "store_settings_admin_update"
+  on public.store_settings for update
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "store_settings_admin_insert" on public.store_settings;
+create policy "store_settings_admin_insert"
+  on public.store_settings for insert
+  to authenticated
+  with check (public.is_admin());
+
+-- order_reviews: ANON doğrudan okuyamaz/yazamaz (submit_order_review RPC kullanır);
+-- yöneticiler tüm değerlendirmeleri görüntüleyebilir veya silebilir.
+alter table public.order_reviews enable row level security;
+
+drop policy if exists "order_reviews_admin_select" on public.order_reviews;
+create policy "order_reviews_admin_select"
+  on public.order_reviews for select
+  to authenticated
+  using (public.is_admin());
+
+drop policy if exists "order_reviews_admin_delete" on public.order_reviews;
+create policy "order_reviews_admin_delete"
+  on public.order_reviews for delete
+  to authenticated
+  using (public.is_admin());
+
 -- ----------------------------------------------------------------------------
 -- 5. REALTIME YAYINI
 -- ----------------------------------------------------------------------------
 do $$
 begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'store_settings'
+  ) then
+    alter publication supabase_realtime add table public.store_settings;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'order_reviews'
+  ) then
+    alter publication supabase_realtime add table public.order_reviews;
+  end if;
   if not exists (
     select 1 from pg_publication_tables
     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'orders'
